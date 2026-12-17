@@ -66,3 +66,23 @@ def test_render_without_audio_keeps_silent_track(clips, tmp_path):
     info = probe(render(plan, clips, {"name": "X"}, tmp_path / "o"))
     assert any(s["codec_type"] == "audio" for s in info["streams"])
     assert abs(float(info["format"]["duration"]) - 4.5) < 0.3
+
+
+def test_tts_voiceover_stretches_scenes_and_aligns_lines(clips, tmp_path):
+    from engine.tts import PAD, audio_seconds, build_voiceover
+
+    def fake_tts(text, out):  # a "voice" line 0.5 s per word, as a sine tone
+        return make_audio(out.with_suffix(".wav"), 0.5 * len(text.split()), 440)
+
+    plan = validate(DemoPlanner()(BRIEF, clips), clips)
+    before = [s.duration for s in plan.scenes]
+    vo = tmp_path / "vo.mp3"
+    plan = build_voiceover(plan, fake_tts, tmp_path / "lines", vo)
+    for b, s in zip(before, plan.scenes):
+        assert s.duration >= b and s.duration >= 0.5 * len(s.text.split()) + PAD - 0.01
+    assert abs(audio_seconds(vo) - plan.total) < 0.15   # one track, as long as the scenes
+
+    video = render(plan, clips, BRIEF["brand"], tmp_path / "out", voiceover=vo)
+    info = probe(video)
+    assert any(s["codec_type"] == "audio" for s in info["streams"])
+    assert abs(float(info["format"]["duration"]) - (plan.total + 2.5)) < 0.3
