@@ -1,6 +1,6 @@
 """CLI.
 
-  python -m engine make examples/brief.json --clips examples/clips [--music m.mp3] [--voiceover vo.mp3]
+  python -m engine make examples/brief.json --clips examples/clips [--music m.mp3] [--voiceover vo.mp3 | --tts auto]
   python -m engine review list
   python -m engine review approve <id>      # sends it to the publishing webhook (n8n)
   python -m engine review reject <id> --note "use the waterfall clip first"
@@ -30,8 +30,13 @@ def make(args) -> Path:
     plan = validate(planner(brief, clips), clips)
     vid_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slugify(brief['title'])}"
     out_dir = OUT / vid_id
+    voiceover = Path(args.voiceover) if args.voiceover else None
+    if args.tts and not voiceover:
+        from .tts import build_voiceover, get_tts
+        voiceover = out_dir / "voiceover.mp3"
+        plan = build_voiceover(plan, get_tts(args.tts), out_dir / "vo_lines", voiceover)
     video = render(plan, clips, brief.get("brand", {}), out_dir,
-                   Path(args.music) if args.music else None, Path(args.voiceover) if args.voiceover else None)
+                   Path(args.music) if args.music else None, voiceover)
     (out_dir / "plan.json").write_text(json.dumps(plan.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "caption.txt").write_text(
         plan.social_caption + "\n\n" + " ".join("#" + h.lstrip("#") for h in plan.hashtags), encoding="utf-8")
@@ -87,6 +92,8 @@ def main() -> None:
     m.add_argument("--clips", required=True)
     m.add_argument("--music")
     m.add_argument("--voiceover")
+    m.add_argument("--tts", nargs="?", const="auto", choices=["auto", "openai", "elevenlabs"],
+                   help="generate the voice-over from the script with a TTS API")
     r = sub.add_parser("review")
     r.add_argument("action", choices=["list", "approve", "reject"])
     r.add_argument("id", nargs="?")
